@@ -1,15 +1,17 @@
 import prisma from "@/lib/prisma";
+import { requireAdminPage } from "@/lib/auth/guards";
 import { Search, ShieldAlert, ShieldCheck, UserMinus, MoreHorizontal } from "lucide-react";
 import Image from "next/image";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminUsers() {
+    await requireAdminPage("/admin/users");
     const users = await prisma.user.findMany({
         orderBy: { createdAt: 'desc' },
-        include: { 
+        include: {
             _count: { select: { orders: true, wishlist: true } },
-            activities: {
+            activity: {
                 orderBy: { createdAt: 'desc' },
                 take: 1
             }
@@ -81,10 +83,10 @@ export default async function AdminUsers() {
                                     <td className="px-6 py-4 font-mono text-white/50">{user._count.orders}</td>
                                     <td className="px-6 py-4 font-mono text-[#C6A972]">{user._count.wishlist} Items</td>
                                     <td className="px-6 py-4">
-                                        {user.activities?.[0] ? (
+                                        {user.activity?.[0] ? (
                                             <div className="flex flex-col">
-                                                <span className="text-[10px] text-white font-bold uppercase tracking-wider">{user.activities[0].action}</span>
-                                                <span className="text-[8px] text-white/30 uppercase">{new Date(user.activities[0].createdAt).toLocaleDateString()}</span>
+                                                <span className="text-[10px] text-white font-bold uppercase tracking-wider">{user.activity[0].action}</span>
+                                                <span className="text-[8px] text-white/30 uppercase">{new Date(user.activity[0].createdAt).toLocaleDateString()}</span>
                                             </div>
                                         ) : (
                                             <span className="text-[9px] text-white/10 uppercase tracking-widest italic">Dormant</span>

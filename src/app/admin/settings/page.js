@@ -1,8 +1,10 @@
 import { Settings2, CreditCard, Paintbrush, Percent, Truck, Building2 } from "lucide-react";
+import { requireAdminPage } from "@/lib/auth/guards";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminSettings() {
+    await requireAdminPage("/admin/settings");
     return (
         <div className="space-y-8">
             <header className="mb-8">

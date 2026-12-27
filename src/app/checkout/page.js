@@ -83,13 +83,13 @@ export default function CheckoutPage() {
 
         setIsProcessing(true);
         try {
-            // 1. Create Internal Order in Prisma
+            // 1. Create Internal Order in Prisma (server computes authoritative prices & coupon discount)
             const orderRes = await fetch("/api/checkout", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    items,
-                    totalAmount: total,
+                    items: items.map((item) => ({ id: item.id, quantity: item.quantity || 1 })),
+                    couponCode: appliedCoupon?.code || undefined,
                     shippingAddress: formData
                 }),
             });
@@ -97,11 +97,11 @@ export default function CheckoutPage() {
             const orderData = await orderRes.json();
             if (!orderRes.ok) throw new Error(orderData.details || orderData.error || "Internal Order Creation Failed");
 
-            // 2. Create Razorpay Order
+            // 2. Create Razorpay Order strictly from internal orderId
             const rzpRes = await fetch("/api/razorpay/order", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ amount: total }),
+                body: JSON.stringify({ orderId: orderData.orderId }),
             });
 
             const rzpOrder = await rzpRes.json();

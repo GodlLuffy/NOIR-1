@@ -1,49 +1,69 @@
 import { NextResponse } from "next/server";
 import Razorpay from "razorpay";
+import prisma from "@/lib/prisma";
 
-const razorpay = new Razorpay({
-    key_id: process.env.RAZORPAY_KEY_ID,
-    key_secret: process.env.RAZORPAY_KEY_SECRET,
-});
+function getRazorpayClient() {
+    if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
+        throw new Error("Razorpay credentials are not configured");
+    }
+    return new Razorpay({
+        key_id: process.env.RAZORPAY_KEY_ID,
+        key_secret: process.env.RAZORPAY_KEY_SECRET,
+    });
+}
 
 export async function POST(req) {
     try {
         const body = await req.json();
-        const { amount, currency = "INR" } = body;
-        
-        console.log("Razorpay Config Check:", {
-            key_id: process.env.RAZORPAY_KEY_ID?.substring(0, 8) + "...",
-            has_secret: !!process.env.RAZORPAY_KEY_SECRET
+        const { orderId } = body;
+
+        if (!orderId || typeof orderId !== "string") {
+            return NextResponse.json({ error: "orderId is required" }, { status: 400 });
+        }
+
+        // Derive payable amount strictly from the database order (never trust client amount)
+        const dbOrder = await prisma.order.findUnique({
+            where: { id: orderId },
+            select: { id: true, totalAmount: true, status: true },
         });
-        console.log("Creating Razorpay Order:", { amount, currency });
 
-        if (!amount) {
-            return NextResponse.json({ error: "Amount is required" }, { status: 400 });
+        if (!dbOrder) {
+            return NextResponse.json({ error: "Order not found" }, { status: 404 });
         }
 
-        let rzpAmount = Math.round(amount * 100); // Razorpay expects amount in paise
-
-        // Simulation Mode: Cap amount if in Test Mode and exceeds limit
-        if (process.env.RAZORPAY_KEY_ID?.startsWith('rzp_test_') && rzpAmount > 10000000) {
-            console.log("SIMULATION MODE: Capping amount for test transaction");
-            rzpAmount = 5000000; // Cap at ₹50,000 for test modal
+        if (dbOrder.status !== "PENDING") {
+            return NextResponse.json({ error: "Order is not awaiting payment" }, { status: 409 });
         }
 
-        const options = {
+        const rzpAmount = Math.round(Number(dbOrder.totalAmount) * 100); // paise
+        if (!Number.isFinite(rzpAmount) || rzpAmount < 100) {
+            return NextResponse.json({ error: "Invalid order amount" }, { status: 400 });
+        }
+
+        const razorpay = getRazorpayClient();
+        const order = await razorpay.orders.create({
             amount: rzpAmount,
-            currency,
-            receipt: `receipt_noir_${Date.now()}`,
-        };
+            currency: "INR",
+            receipt: `noir_${dbOrder.id.slice(0, 32)}`,
+            notes: { internalOrderId: dbOrder.id },
+        });
 
-        const order = await razorpay.orders.create(options);
+        await prisma.orderlog.create({
+            data: {
+                orderId: dbOrder.id,
+                status: "PENDING",
+                changedBy: "SYSTEM",
+                message: `Razorpay Order Created: ${order.id} (${rzpAmount} paise)`,
+            },
+        });
 
         return NextResponse.json(order, { status: 200 });
     } catch (error) {
-        console.error("CRITICAL Razorpay Order Error:", error);
-        const errorDetails = error.error?.description || error.message || JSON.stringify(error);
-        return NextResponse.json({ 
-            error: "Failed to create Razorpay order", 
-            details: errorDetails 
-        }, { status: 500 });
+        console.error("CRITICAL Razorpay Order Error:", error.message);
+        const errorDetails = error.error?.description || error.message || "Unknown error";
+        return NextResponse.json(
+            { error: "Failed to create Razorpay order", details: errorDetails },
+            { status: 500 }
+        );
     }
 }

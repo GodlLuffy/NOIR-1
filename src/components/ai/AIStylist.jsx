@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import { usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { Sparkles, X, Send, ShoppingBag, MessageSquare } from "lucide-react";
 import Image from "next/image";
@@ -8,6 +9,7 @@ import { useCartStore } from "@/store/cartStore";
 import { trackEvent, ANALYTICS_EVENTS } from "@/lib/analytics";
 
 export default function AIStylist() {
+    const pathname = usePathname();
     const [isOpen, setIsOpen] = useState(false);
     const [input, setInput] = useState("");
     const [messages, setMessages] = useState([
@@ -80,6 +82,10 @@ export default function AIStylist() {
         }
     };
 
+    if (pathname === "/showroom") {
+        return null;
+    }
+
     return (
         <>
             {/* Floating Toggle */}
@@ -91,10 +97,10 @@ export default function AIStylist() {
                     setIsOpen(true);
                     trackEvent(ANALYTICS_EVENTS.AI_STYLIST.OPEN);
                 }}
-                className="fixed bottom-8 right-8 z-[100] w-16 h-16 bg-[#C6A972] text-black rounded-full shadow-[0_0_50px_rgba(198,169,114,0.4)] flex items-center justify-center hover:bg-white transition-all border-4 border-black/20"
+                className="fixed bottom-24 right-4 lg:bottom-8 lg:right-8 z-[100] w-12 h-12 lg:w-16 lg:h-16 bg-[#C6A972] text-black rounded-full shadow-[0_0_50px_rgba(198,169,114,0.4)] flex items-center justify-center hover:bg-white transition-all border-4 border-black/20"
             >
                 <div className="absolute inset-0 rounded-full border border-white/40 animate-ping opacity-20" />
-                <Sparkles size={24} className="animate-pulse" />
+                <Sparkles size={20} className="lg:w-6 lg:h-6 animate-pulse" />
             </motion.button>
 
             <AnimatePresence>
@@ -103,7 +109,7 @@ export default function AIStylist() {
                         initial={{ opacity: 0, scale: 0.95, y: 30, filter: "blur(10px)" }}
                         animate={{ opacity: 1, scale: 1, y: 0, filter: "blur(0px)" }}
                         exit={{ opacity: 0, scale: 0.95, y: 30, filter: "blur(10px)" }}
-                        className="fixed bottom-10 right-10 z-[100] w-[460px] h-[720px] bg-black/40 border border-white/10 rounded-[2.5rem] shadow-[0_0_100px_rgba(0,0,0,0.9)] flex flex-col overflow-hidden backdrop-blur-[80px]"
+                        className="fixed inset-x-3 bottom-24 top-16 lg:inset-auto lg:bottom-10 lg:right-10 z-[100] lg:w-[460px] lg:h-[720px] bg-black/85 lg:bg-black/40 border border-white/10 rounded-3xl lg:rounded-[2.5rem] shadow-[0_0_100px_rgba(0,0,0,0.9)] flex flex-col overflow-hidden backdrop-blur-[80px]"
                     >
                         {/* ── Neural Grid Background ── */}
                         <div className="absolute inset-0 opacity-10 pointer-events-none">

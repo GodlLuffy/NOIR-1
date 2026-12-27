@@ -12,6 +12,20 @@ import { useWishlistStore } from "@/store/wishlistStore";
 import ScarcityBadge from "@/components/cro/ScarcityBadge";
 import { useCurrency } from "@/context/CurrencyContext";
 
+function parseNumericPrice(priceAmount, rawPrice) {
+    if (priceAmount !== undefined && priceAmount !== null && Number.isFinite(Number(priceAmount))) {
+        return Number(priceAmount);
+    }
+    if (typeof rawPrice === "number" && Number.isFinite(rawPrice)) {
+        return rawPrice;
+    }
+    if (typeof rawPrice === "string") {
+        const cleaned = parseFloat(rawPrice.replace(/[^0-9.]/g, ""));
+        return Number.isFinite(cleaned) ? cleaned : 0;
+    }
+    return 0;
+}
+
 export default function ProductCard({
     product = {
         id: "m1",
@@ -28,6 +42,7 @@ export default function ProductCard({
     const { formatPrice, currency } = useCurrency();
     // Data Normalization Layer: Support both DB (imageUrls) and Mock (images) formats
     const productImages = product.images || product.imageUrls || [];
+    const numericPrice = parseNumericPrice(product.priceAmount, product.price);
 
     const [isHovered, setIsHovered] = useState(false);
     const { addItem, addOutfitItem } = useCartStore();
@@ -89,7 +104,7 @@ export default function ProductCard({
                             addItem({
                                 id: product.id,
                                 name: product.name,
-                                priceAmount: product.priceAmount,
+                                priceAmount: numericPrice,
                                 image: productImages[0],
                                 size: "M"
                             });
@@ -137,7 +152,7 @@ export default function ProductCard({
                         </div>
                     </div>
                     <p className="text-noir-gold text-sm font-inter font-medium tracking-wider">
-                        {formatPrice(product.price || product.priceAmount || 0)}
+                        {formatPrice(numericPrice)}
                     </p>
                 </div>
             </div>
@@ -154,7 +169,7 @@ export default function ProductCard({
                         "offers": {
                             "@type": "Offer",
                             "priceCurrency": currency,
-                            "price": product.price || product.priceAmount || 0,
+                            "price": numericPrice,
                             "availability": product.stock > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock"
                         }
                     })

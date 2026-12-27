@@ -177,7 +177,7 @@ export default function Navbar() {
         }
     };
 
-    if (["/login", "/register", "/forgot-password"].includes(pathname) || pathname.startsWith("/admin")) {
+    if (["/login", "/register", "/forgot-password", "/showroom"].includes(pathname) || pathname.startsWith("/admin")) {
         return null;
     }
 

@@ -17,7 +17,7 @@ export default function Footer() {
     const pathname = usePathname();
     const currentYear = new Date().getFullYear();
 
-    if (["/login", "/register", "/forgot-password"].includes(pathname) || pathname.startsWith("/admin")) {
+    if (["/login", "/register", "/forgot-password", "/showroom"].includes(pathname) || pathname.startsWith("/admin")) {
         return null;
     }
 
@@ -52,7 +52,7 @@ export default function Footer() {
     ];
 
     return (
-        <footer className="bg-[#0A0A0A] border-t border-white/5 pt-32 pb-16 px-6 lg:px-24 relative overflow-hidden">
+        <footer className="bg-[#0A0A0A] border-t border-white/5 pt-20 pb-32 lg:pt-32 lg:pb-16 px-6 lg:px-24 relative overflow-hidden">
             {/* The 'Noor' Illuminated Background Architecture */}
             <div className="absolute inset-0 z-0 pointer-events-none overflow-hidden">
                 {/* Refined Monolithic Watermark (Surgical Scaling) */}
@@ -82,7 +82,7 @@ export default function Footer() {
                             </p>
                          </div>
                          <p className="text-white/20 text-[10px] uppercase tracking-[0.5em] font-black italic">
-                             Est. 1995 / Sovereign Archive
+                             Contemporary Digital Couture
                          </p>
                     </div>
 

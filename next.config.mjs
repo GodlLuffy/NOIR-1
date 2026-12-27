@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  allowedDevOrigins: ['127.0.0.1'],
 
   // ── CDN: Standalone output for containerized edge deployment ──
   output: "standalone",
@@ -21,29 +22,36 @@ const nextConfig = {
     imageSizes: [16, 32, 48, 64, 96, 128, 256, 384],
   },
 
-  // ── CDN: Static Asset Cache Headers ──
+  // ── CDN: Static Asset Cache Headers (production only — immutable headers break dev HMR/revalidation) ──
   async headers() {
+    const isProd = process.env.NODE_ENV === 'production';
+    const staticCacheHeaders = isProd
+      ? [
+          {
+            // Immutable static assets (JS/CSS bundles with content hash)
+            source: '/_next/static/:path*',
+            headers: [
+              {
+                key: 'Cache-Control',
+                value: 'public, max-age=31536000, immutable',
+              },
+            ],
+          },
+          {
+            // Optimized images
+            source: '/_next/image/:path*',
+            headers: [
+              {
+                key: 'Cache-Control',
+                value: 'public, max-age=86400, stale-while-revalidate=604800',
+              },
+            ],
+          },
+        ]
+      : [];
+
     return [
-      {
-        // Immutable static assets (JS/CSS bundles with content hash)
-        source: '/_next/static/:path*',
-        headers: [
-          {
-            key: 'Cache-Control',
-            value: 'public, max-age=31536000, immutable',
-          },
-        ],
-      },
-      {
-        // Optimized images
-        source: '/_next/image/:path*',
-        headers: [
-          {
-            key: 'Cache-Control',
-            value: 'public, max-age=86400, stale-while-revalidate=604800',
-          },
-        ],
-      },
+      ...staticCacheHeaders,
       {
         // Public folder assets (fonts, icons, logos)
         source: '/fonts/:path*',

@@ -61,7 +61,7 @@ export async function POST(req) {
                     totalAmount: Number(totalAmount),
                     status: "PENDING",
                     updatedAt: new Date(),
-                    items: {
+                    orderItems: {
                         create: items.map(item => ({
                             id: crypto.randomUUID(),
                             productId: item.id,

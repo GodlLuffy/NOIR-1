@@ -31,7 +31,7 @@ export default function MobileNavbar() {
         { icon: ShoppingBag, label: "Cart", href: "/cart" },
     ];
 
-    if (["/login", "/register", "/forgot-password"].includes(pathname) || pathname.startsWith("/admin")) {
+    if (["/login", "/register", "/forgot-password", "/showroom"].includes(pathname) || pathname.startsWith("/admin")) {
         return null;
     }
 

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { withRoles } from "@/middleware/withRoles";
+import { requireAdminApi } from "@/lib/auth/guards";
 import prisma from "@/lib/prisma";
 import { encrypt, decrypt } from "@/lib/crypto/field-encryption";
 import { checkRateLimit } from "@/lib/rateLimit/redis-limiter";
@@ -92,5 +92,9 @@ async function securityHealthHandler(request) {
     }
 }
 
-// Protect this route for SUPER_ADMIN only
-export const GET = withRoles(["SUPER_ADMIN"])(securityHealthHandler);
+// Protect this route strictly for SUPER_ADMIN
+export async function GET(request) {
+    const { errorResponse } = await requireAdminApi(["SUPER_ADMIN"]);
+    if (errorResponse) return errorResponse;
+    return securityHealthHandler(request);
+}

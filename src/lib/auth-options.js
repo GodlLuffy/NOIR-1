@@ -24,9 +24,7 @@ export const authOptions = {
                 password: { label: "Password", type: "password" },
             },
             async authorize(credentials, req) {
-                console.log("[AUTH-DEBUG] Login attempt for:", credentials?.email);
                 if (!credentials?.email || !credentials?.password) {
-                    console.log("[AUTH-DEBUG] Missing credentials");
                     throw new Error("Missing email or password");
                 }
 
@@ -35,8 +33,6 @@ export const authOptions = {
                 });
 
                 if (!user) {
-                    console.log("[AUTH-DEBUG] User NOT found in database");
-                    // Log attempt for non-existent user
                     await auditLog({
                         action: AUDIT_ACTIONS.LOGIN_FAILED,
                         metadata: { email: credentials.email, reason: "User not found" },
@@ -46,11 +42,12 @@ export const authOptions = {
                     throw new Error("Invalid credentials");
                 }
 
-                console.log("[AUTH-DEBUG] User found. Password in DB:", !!user.password);
+                if (!user.password) {
+                    throw new Error("Invalid credentials");
+                }
 
                 // ── 1. Check Account Lockout ─────────────────────
                 if (user.lockedUntil && user.lockedUntil > new Date()) {
-                    console.log("[AUTH-DEBUG] Account is LOCKED until:", user.lockedUntil);
                     await auditLog({
                         action: AUDIT_ACTIONS.LOGIN_FAILED,
                         userId: user.id,
@@ -68,15 +65,14 @@ export const authOptions = {
                 );
 
                 if (!isPasswordCorrect) {
-                    console.log("[AUTH-DEBUG] Password MISMATCH");
-                    // Update failed login count
-                    const newFailCount = (user.failedLoginCount || 0) + 1;
+                    // Uses schema field `failedLogins` (NOT failedLoginCount)
+                    const newFailCount = (user.failedLogins || 0) + 1;
                     const lockUntil = newFailCount >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null;
 
                     await prisma.user.update({
                         where: { id: user.id },
-                        data: { 
-                            failedLoginCount: newFailCount,
+                        data: {
+                            failedLogins: newFailCount,
                             lockedUntil: lockUntil
                         }
                     });
@@ -95,7 +91,18 @@ export const authOptions = {
                     throw new Error("Invalid credentials");
                 }
 
-                console.log("[AUTH-DEBUG] Password CORRECT. Logged in.");
+                // Reset lockout counters upon successful sign-in
+                if ((user.failedLogins || 0) > 0 || user.lockedUntil) {
+                    await prisma.user.update({
+                        where: { id: user.id },
+                        data: {
+                            failedLogins: 0,
+                            lockedUntil: null,
+                            lastLoginAt: new Date(),
+                        }
+                    });
+                }
+
                 return user;
             },
         }),

@@ -1,11 +1,15 @@
 import prisma from "@/lib/prisma";
-import { ArrowUpRight, ArrowDownRight, Users, CreditCard, Package, TrendingUp } from "lucide-react";
+import { requireAdminPage } from "@/lib/auth/guards";
+import { Users, CreditCard, Package, TrendingUp } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
+const PAID_STATUSES = ["PROCESSING", "SHIPPED", "DELIVERED"];
+
 export default async function AdminDashboard() {
+    await requireAdminPage("/admin");
     // Analytics gathering
-    const [totalUsers, totalOrders, totalProducts, orders] = await Promise.all([
+    const [totalUsers, totalOrders, totalProducts, orders, statusGroups, revenue] = await Promise.all([
         prisma.user.count(),
         prisma.order.count(),
         prisma.product.count(),
@@ -13,14 +17,20 @@ export default async function AdminDashboard() {
             take: 5,
             orderBy: { createdAt: "desc" },
             include: { user: true }
-        })
+        }),
+        prisma.order.groupBy({
+            by: ["status"],
+            _count: { status: true },
+        }),
+        prisma.order.aggregate({
+            _sum: { totalAmount: true },
+            where: { status: { in: PAID_STATUSES } },
+        }),
     ]);
 
-    const revenue = await prisma.order.aggregate({
-        _sum: { totalAmount: true },
-        where: { status: { not: "CANCELLED" } }
-    });
-    
+    const statusCounts = Object.fromEntries(statusGroups.map((g) => [g.status, g._count.status]));
+    const paidOrdersCount = PAID_STATUSES.reduce((sum, s) => sum + (statusCounts[s] || 0), 0);
+
     const formattedRevenue = new Intl.NumberFormat("en-IN", {
         style: "currency",
         currency: "INR",
@@ -28,10 +38,10 @@ export default async function AdminDashboard() {
     }).format(revenue._sum.totalAmount || 0);
 
     const kpis = [
-        { label: "Total Revenue", value: formattedRevenue, trend: "+12.5%", isUp: true, icon: TrendingUp },
-        { label: "Total Orders", value: totalOrders.toString(), trend: "+5.2%", isUp: true, icon: CreditCard },
-        { label: "Active Users", value: totalUsers.toString(), trend: "+18.1%", isUp: true, icon: Users },
-        { label: "Active Items", value: totalProducts.toString(), trend: "-2.4%", isUp: false, icon: Package },
+        { label: "Paid Revenue", value: formattedRevenue, sub: `${paidOrdersCount} paid orders`, icon: TrendingUp },
+        { label: "Total Orders", value: totalOrders.toString(), sub: `${statusCounts.PENDING || 0} pending`, icon: CreditCard },
+        { label: "Registered Users", value: totalUsers.toString(), sub: "All accounts", icon: Users },
+        { label: "Catalog Items", value: totalProducts.toString(), sub: "In database", icon: Package },
     ];
 
     return (
@@ -49,10 +59,9 @@ export default async function AdminDashboard() {
                             <div className="p-3 bg-white/5 rounded-xl text-[#C6A972]">
                                 <kpi.icon size={20} />
                             </div>
-                            <div className={`flex items-center gap-1 text-xs font-bold ${kpi.isUp ? "text-emerald-400" : "text-rose-400"}`}>
-                                {kpi.isUp ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}
-                                {kpi.trend}
-                            </div>
+                            <span className="text-[10px] font-mono text-white/40 uppercase tracking-widest">
+                                {kpi.sub}
+                            </span>
                         </div>
                         <h3 className="text-white/40 text-[10px] uppercase tracking-widest font-bold mb-1">{kpi.label}</h3>
                         <p className="text-3xl font-inter font-semibold text-white tracking-tight">{kpi.value}</p>
@@ -105,38 +114,34 @@ export default async function AdminDashboard() {
                     </div>
                 </div>
 
-                {/* Sales Visualizer (CSS driven) */}
+                {/* Live Order Status Breakdown (replaces hardcoded mock chart) */}
                 <div className="glass-effect p-8 rounded-2xl border border-white/5 bg-noir-surface/40">
-                    <h2 className="text-[10px] uppercase tracking-widest text-[#C6A972] font-bold mb-6">Revenue Velocity</h2>
-                    
-                    <div className="flex items-end justify-between h-48 gap-2 mt-4 pt-4 border-b border-white/5">
-                        {/* Mock chart bars */}
-                        {[30, 45, 25, 60, 50, 85, 75].map((height, idx) => (
-                            <div key={idx} className="w-full flex flex-col items-center gap-3 group h-full justify-end">
-                                <div 
-                                    className="w-full bg-white/10 rounded-t group-hover:bg-[#C6A972] transition-colors relative"
-                                    style={{ height: `${height}%` }}
-                                >
-                                    <span className="absolute -top-6 left-1/2 -translate-x-1/2 text-[9px] text-[#C6A972] opacity-0 group-hover:opacity-100 transition-opacity">
-                                        {height}k
-                                    </span>
+                    <h2 className="text-[10px] uppercase tracking-widest text-[#C6A972] font-bold mb-6">Order Status Breakdown</h2>
+
+                    <div className="space-y-4 mt-4">
+                        {["PENDING", "PROCESSING", "SHIPPED", "DELIVERED", "CANCELLED", "REFUNDED"].map((status) => {
+                            const count = statusCounts[status] || 0;
+                            const pct = totalOrders > 0 ? Math.round((count / totalOrders) * 100) : 0;
+                            return (
+                                <div key={status} className="space-y-1.5">
+                                    <div className="flex justify-between text-[10px] uppercase tracking-widest font-bold">
+                                        <span className="text-white/50">{status}</span>
+                                        <span className="text-white font-mono">{count} ({pct}%)</span>
+                                    </div>
+                                    <div className="w-full h-1.5 bg-white/5 rounded-full overflow-hidden">
+                                        <div
+                                            className="h-full bg-[#C6A972] rounded-full transition-all"
+                                            style={{ width: `${pct}%` }}
+                                        />
+                                    </div>
                                 </div>
-                                <span className="text-[9px] text-white/30 uppercase font-black">
-                                    {['M','T','W','T','F','S','S'][idx]}
-                                </span>
-                            </div>
-                        ))}
+                            );
+                        })}
                     </div>
-                    
-                    <div className="mt-8">
-                        <div className="flex justify-between text-xs text-white/40 mb-3 uppercase tracking-widest font-bold">
-                            <span>Monthly Target</span>
-                            <span className="text-[#C6A972]">75%</span>
-                        </div>
-                        <div className="w-full h-1 bg-white/5 rounded-full overflow-hidden">
-                            <div className="h-full bg-gradient-to-r from-transparent via-[#C6A972] to-[#C6A972] w-[75%] rounded-full shadow-[0_0_10px_#C6A972]" />
-                        </div>
-                    </div>
+
+                    <p className="mt-8 text-[10px] text-white/30 uppercase tracking-widest">
+                        Revenue counts only Processing, Shipped, and Delivered orders.
+                    </p>
                 </div>
             </div>
         </div>

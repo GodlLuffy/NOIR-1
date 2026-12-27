@@ -1,17 +1,12 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { sendCampaignEmail } from "@/lib/email";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth-options";
+import { requireAdminApi } from "@/lib/auth/guards";
 
 export async function POST(req) {
     try {
-        const session = await getServerSession(authOptions);
-        
-        // Admin check
-        if (!session || session.user.role !== "ADMIN") {
-            return NextResponse.json({ error: "Unauthorized access detected" }, { status: 403 });
-        }
+        const { errorResponse } = await requireAdminApi();
+        if (errorResponse) return errorResponse;
 
         const { subject, title, body, ctaLabel, ctaUrl, imageUrl } = await req.json();
 

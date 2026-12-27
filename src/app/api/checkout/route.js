@@ -12,118 +12,185 @@ const limiter = rateLimit({
 export async function POST(req) {
     try {
         const ip = req.headers.get("x-forwarded-for") || "anonymous";
-        const { isRateLimited } = limiter.check(null, 5, ip); // Limit to 5 attempts per minute
+        const { isRateLimited } = limiter.check(null, 5, ip);
 
         if (isRateLimited) {
-            return NextResponse.json({ error: "Excessive acquisition attempts. Please wait 60 seconds." }, { status: 429 });
+            return NextResponse.json(
+                { error: "Excessive acquisition attempts. Please wait 60 seconds." },
+                { status: 429 }
+            );
         }
 
         const session = await getServerSession(authOptions);
         const body = await req.json();
-        console.log("Full Checkout Request Body:", JSON.stringify(body, null, 2));
-        const { items, totalAmount } = body;
+        const { items, couponCode } = body;
 
-        if (!items || items.length === 0) {
+        if (!Array.isArray(items) || items.length === 0) {
             return NextResponse.json({ error: "Cart is empty" }, { status: 400 });
         }
 
-        console.log("Processing Checkout for:", { itemCount: items.length, totalAmount });
+        // Normalize and validate item IDs + positive integer quantities ONLY (never trust client prices/totals)
+        const qtyByProductId = new Map();
+        for (const item of items) {
+            const productId = typeof item?.id === "string" ? item.id.trim() : "";
+            const quantity = Number(item?.quantity);
+            if (!productId || !Number.isInteger(quantity) || quantity <= 0 || quantity > 99) {
+                return NextResponse.json({ error: "Invalid cart item or quantity" }, { status: 400 });
+            }
+            qtyByProductId.set(productId, (qtyByProductId.get(productId) || 0) + quantity);
+        }
+
+        const productIds = [...qtyByProductId.keys()];
 
         let userId;
-
         if (session?.user?.id) {
-            // Verify the user still exists in the database (handles stale sessions)
             const existingUser = await prisma.user.findUnique({
-                where: { id: session.user.id }
+                where: { id: session.user.id },
+                select: { id: true },
             });
-
-            if (existingUser) {
-                userId = existingUser.id;
-            }
+            if (existingUser) userId = existingUser.id;
         }
 
         if (!userId) {
-            // Guest Checkout or Stale Session - Create an anonymous user
             const guestUser = await prisma.user.create({
                 data: {
                     name: "Guest Client",
-                    email: `guest_${Date.now()}@noir.local`,
-                    role: "USER"
-                }
+                    email: `guest_${Date.now()}_${Math.random().toString(36).slice(2, 8)}@noir.local`,
+                    role: "USER",
+                },
             });
             userId = guestUser.id;
         }
 
-        // Create order and order items in a transaction with extended timeout
+        // Create order using strictly server-derived prices and atomic stock checks
         const order = await prisma.$transaction(async (tx) => {
+            const dbProducts = await tx.product.findMany({
+                where: { id: { in: productIds } },
+                select: { id: true, name: true, price: true, stock: true },
+            });
+
+            if (dbProducts.length !== productIds.length) {
+                const found = new Set(dbProducts.map((p) => p.id));
+                const missing = productIds.filter((id) => !found.has(id));
+                throw new Error(`Product not found in catalog: ${missing.join(", ")}`);
+            }
+
+            let subtotal = 0;
+            const orderItemsData = [];
+
+            for (const product of dbProducts) {
+                const quantity = qtyByProductId.get(product.id);
+                const unitPrice = Number(product.price);
+                if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+                    throw new Error(`Invalid catalog price for product ${product.name}`);
+                }
+
+                // Atomic stock decrement prevents overselling race conditions
+                const stockUpdate = await tx.product.updateMany({
+                    where: { id: product.id, stock: { gte: quantity } },
+                    data: { stock: { decrement: quantity } },
+                });
+                if (stockUpdate.count !== 1) {
+                    throw new Error(`Insufficient stock for ${product.name}`);
+                }
+
+                subtotal += unitPrice * quantity;
+                orderItemsData.push({
+                    productId: product.id,
+                    quantity,
+                    priceAtBuy: unitPrice,
+                });
+            }
+
+            // Optional server-side coupon validation (never trust client discountAmount)
+            let discount = 0;
+            let appliedCouponCode = null;
+            if (typeof couponCode === "string" && couponCode.trim()) {
+                const normalizedCode = couponCode.toUpperCase().trim();
+                const coupon = await tx.coupon.findUnique({ where: { code: normalizedCode } });
+
+                if (!coupon || !coupon.isActive) {
+                    throw new Error("Invalid or inactive coupon code");
+                }
+                if (coupon.expiresAt && coupon.expiresAt < new Date()) {
+                    throw new Error("Coupon code has expired");
+                }
+                if (coupon.maxUses !== null && coupon.usedCount >= coupon.maxUses) {
+                    throw new Error("Coupon usage limit reached");
+                }
+                if (subtotal < Number(coupon.minOrderValue || 0)) {
+                    throw new Error(`Minimum order value of ₹${Number(coupon.minOrderValue).toLocaleString("en-IN")} required`);
+                }
+
+                discount = coupon.discountType === "PERCENT"
+                    ? (subtotal * Number(coupon.discountValue)) / 100
+                    : Number(coupon.discountValue);
+                discount = Math.min(Math.max(0, discount), subtotal);
+                appliedCouponCode = coupon.code;
+
+                await tx.coupon.update({
+                    where: { id: coupon.id },
+                    data: { usedCount: { increment: 1 } },
+                });
+            }
+
+            const serverTotal = Math.max(1, Math.round((subtotal - discount) * 100) / 100);
+
             const newOrder = await tx.order.create({
                 data: {
                     userId,
-                    totalAmount,
+                    totalAmount: serverTotal,
                     status: "PENDING",
-                    isSuspect: totalAmount > 200000, // High-value threshold for fraud review
-                }
+                    isSuspect: serverTotal > 200000,
+                },
             });
 
-            // Initial activity log
             await tx.orderlog.create({
                 data: {
                     orderId: newOrder.id,
                     status: "PENDING",
                     changedBy: "SYSTEM",
-                    message: "Order placed via digital checkout"
-                }
+                    message: appliedCouponCode
+                        ? `Order placed via digital checkout (Coupon: ${appliedCouponCode})`
+                        : "Order placed via digital checkout",
+                },
             });
-
-            const orderItems = items.map((item) => ({
-                orderId: newOrder.id,
-                productId: item.id,
-                quantity: item.quantity,
-                priceAtBuy: item.priceAmount || item.price || 0
-            }));
 
             await tx.orderitem.createMany({
-                data: orderItems
+                data: orderItemsData.map((row) => ({
+                    orderId: newOrder.id,
+                    ...row,
+                })),
             });
 
-            // 4. Update Stock
-            for (const item of items) {
-                try {
-                    await tx.product.update({
-                        where: { id: item.id },
-                        data: { stock: { decrement: item.quantity } }
-                    });
-                } catch (e) {
-                    if (e.code === 'P2025') {
-                        throw new Error(`Product with ID ${item.id} not found in database. Please clear your cart and try again.`);
-                    }
-                    throw e;
-                }
-            }
-
-            // Log activity
             await tx.customeractivity.create({
                 data: {
                     userId,
                     action: "PURCHASE",
                     metadata: {
                         orderId: newOrder.id,
-                        totalAmount,
-                        itemCount: items.length
-                    }
-                }
+                        totalAmount: serverTotal,
+                        itemCount: orderItemsData.length,
+                    },
+                },
             });
 
             return newOrder;
         }, {
             maxWait: 5000,
-            timeout: 10000
+            timeout: 10000,
         });
 
-        return NextResponse.json({ success: true, orderId: order.id }, { status: 200 });
-
+        return NextResponse.json(
+            { success: true, orderId: order.id, totalAmount: order.totalAmount },
+            { status: 200 }
+        );
     } catch (error) {
-        console.error("Checkout Error Details:", error);
-        return NextResponse.json({ error: "Failed to process checkout", details: error.message }, { status: 500 });
+        console.error("Checkout Error:", error.message);
+        const isClientError = /not found|stock|coupon|minimum|invalid/i.test(error.message || "");
+        return NextResponse.json(
+            { error: error.message || "Failed to process checkout" },
+            { status: isClientError ? 400 : 500 }
+        );
     }
 }

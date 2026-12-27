@@ -1,15 +1,12 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth-options";
+import { requireAdminApi } from "@/lib/auth/guards";
 import { sendShippingUpdate } from "@/lib/email";
 
 export async function PATCH(req, { params }) {
     try {
-        const session = await getServerSession(authOptions);
-        if (!session || session.user?.role !== "ADMIN") {
-            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-        }
+        const { session, errorResponse } = await requireAdminApi();
+        if (errorResponse) return errorResponse;
 
         const { id } = await params;
         const body = await req.json();

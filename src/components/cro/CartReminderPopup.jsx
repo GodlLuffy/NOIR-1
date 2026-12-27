@@ -2,10 +2,12 @@
 
 import { motion, AnimatePresence } from "framer-motion";
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { useCartStore } from "@/store/cartStore";
 import { X, ShoppingBag } from "lucide-react";
 
 export default function CartReminderPopup() {
+    const pathname = usePathname();
     const [mounted, setMounted] = useState(false);
     const [showPopup, setShowPopup] = useState(false);
     const { items, openCart } = useCartStore();
@@ -45,7 +47,7 @@ export default function CartReminderPopup() {
         openCart();
     };
 
-    if (!mounted) return null;
+    if (!mounted || pathname === "/showroom") return null;
 
     return (
         <AnimatePresence>

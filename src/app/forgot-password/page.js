@@ -23,10 +23,18 @@ export default function ForgotPasswordPage() {
         setError("");
 
         try {
-            // Simulate API call for password reset
-            await new Promise(resolve => setTimeout(resolve, 1500));
+            const res = await fetch("/api/auth/forgot-password", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                setError(data.error || "Unable to send reset email right now.");
+                return;
+            }
             setIsSubmitted(true);
-        } catch (err) {
+        } catch {
             setError("Unable to process your request. Please try again later.");
         } finally {
             setIsLoading(false);

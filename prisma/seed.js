@@ -29,11 +29,23 @@ async function main() {
     await prisma.product.deleteMany({});
     await prisma.user.deleteMany({});
     
-    const hashedPassword = await bcrypt.hash("AdminPassword123!", 12);
+    const adminEmail = process.env.SEED_ADMIN_EMAIL?.trim();
+    const adminPassword = process.env.SEED_ADMIN_PASSWORD;
+
+    if (!adminEmail || !adminPassword) {
+        throw new Error(
+            "Missing SEED_ADMIN_EMAIL or SEED_ADMIN_PASSWORD in environment. Refusing to seed with hardcoded credentials."
+        );
+    }
+    if (adminPassword.length < 12) {
+        throw new Error("SEED_ADMIN_PASSWORD must be at least 12 characters long.");
+    }
+
+    const hashedPassword = await bcrypt.hash(adminPassword, 12);
     await prisma.user.create({
         data: {
-            name: "Gundelwar anup santosh",
-            email: "gundelwaranup119@gmail.com",
+            name: process.env.SEED_ADMIN_NAME?.trim() || "Maison NOIR Admin",
+            email: adminEmail,
             password: hashedPassword,
             role: "ADMIN",
         },

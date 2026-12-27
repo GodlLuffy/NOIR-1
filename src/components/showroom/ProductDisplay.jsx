@@ -1,156 +1,503 @@
 "use client";
 
-import { useGLTF, Html, Float, MeshTransmissionMaterial } from "@react-three/drei";
-import { useState, useRef, useMemo, useEffect } from "react";
+import { Html, useGLTF } from "@react-three/drei";
+import { Component, useState, useRef, useMemo, useEffect, Suspense } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
-import { motion, AnimatePresence } from "framer-motion";
-import { ShoppingBag, ChevronRight, X } from "lucide-react";
+import Link from "next/link";
+import { ShoppingBag, ArrowUpRight } from "lucide-react";
+import { useCartStore } from "@/store/cartStore";
+
+const DRACO_PATH = "/draco/";
+const MANNEQUIN_GLB = "/models/mannequin.glb";
+const PEDESTAL_GLB = "/models/pedestal.glb";
+const HERO_GARMENT_GLB = "/models/garments/onyx_silk_trench.glb";
+const GOWN_GARMENT_GLB = "/models/garments/velvet_midnight_gown.glb";
+const BLAZER_GARMENT_GLB = "/models/garments/noir_sculpted_blazer.glb";
+const VIP_CAPE_GLB = "/models/garments/sovereign_cape_gown.glb";
+const PEDESTAL_HEIGHT = 0.2;
 
 /**
- * Maison NOIR - Product Exhibition Node
- * Includes interactive pedestal and proximity-based metadata.
+ * Per-garment ErrorBoundary so a missing or corrupt garment GLB automatically
+ * falls back to the bare gloss-black mannequin without crashing the museum.
  */
-export default function ProductDisplay({ position, rotation = [0, 0, 0], product }) {
-    const [hovered, setHovered] = useState(false);
-    const [active, setActive] = useState(false);
-    const [isNear, setIsNear] = useState(false);
-    const groupRef = useRef();
-    const { camera } = useThree();
-    const [masterpieceNo, setMasterpieceNo] = useState(0);
-    
-    useEffect(() => {
-        const timer = setTimeout(() => {
-            setMasterpieceNo(Math.floor(Math.random() * 100));
-        }, 0);
-        return () => clearTimeout(timer);
-    }, []);
-
-    // Interaction & Proximity Logic
-    useFrame((state, delta) => {
-        if (groupRef.current) {
-            // Constant subtle rotation when idle
-            if (!hovered && !active) {
-                groupRef.current.rotation.y += delta * 0.1;
-            } else if (hovered && !active) {
-                groupRef.current.rotation.y += delta * 0.4;
-            }
-
-            // Proximity check (Check if player is within 4 units)
-            const worldPos = new THREE.Vector3();
-            groupRef.current.getWorldPosition(worldPos);
-            const dist = camera.position.distanceTo(worldPos);
-            setIsNear(dist < 5);
+class GarmentErrorBoundary extends Component {
+    constructor(props) {
+        super(props);
+        this.state = { hasError: false };
+    }
+    static getDerivedStateFromError() {
+        return { hasError: true };
+    }
+    componentDidUpdate(prevProps) {
+        if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+            this.setState({ hasError: false });
         }
+    }
+    render() {
+        if (this.state.hasError) return null;
+        return this.props.children;
+    }
+}
+
+/**
+ * Extracts drawable primitives (geometry + cloned/tuned PBR material) from a GLB scene
+ * so all 6 museum displays share clean materials without redundant allocations.
+ */
+function extractPrimitives(gltfScene, tuneFn) {
+    const prims = [];
+    gltfScene.updateMatrixWorld(true);
+    gltfScene.traverse((child) => {
+        if (!child.isMesh || !child.geometry) return;
+        const srcMat = Array.isArray(child.material) ? child.material[0] : child.material;
+        const mat = srcMat ? tuneFn(srcMat.clone()) : new THREE.MeshStandardMaterial({ color: "#111" });
+        prims.push({
+            key: child.uuid,
+            geometry: child.geometry,
+            material: mat,
+        });
     });
+    return prims;
+}
+
+function tuneMannequinMat(mat) {
+    const name = mat.name || "";
+    if (name.includes("Gold")) {
+        mat.color = new THREE.Color("#C6A972");
+        mat.metalness = 0.96;
+        mat.roughness = 0.2;
+        mat.envMapIntensity = 2.0;
+    } else {
+        mat.color = new THREE.Color("#0C0C10");
+        mat.metalness = 0.14;
+        mat.roughness = 0.15;
+        mat.envMapIntensity = 1.55;
+        if ("clearcoat" in mat) {
+            mat.clearcoat = 0.7;
+            mat.clearcoatRoughness = 0.06;
+        }
+    }
+    return mat;
+}
+
+function tunePedestalMat(mat) {
+    const name = mat.name || "";
+    if (name.includes("Gold")) {
+        mat.color = new THREE.Color("#C6A972");
+        mat.metalness = 0.96;
+        mat.roughness = 0.22;
+        mat.envMapIntensity = 1.9;
+    } else {
+        mat.color = new THREE.Color("#0E0D11");
+        mat.metalness = 0.14;
+        mat.roughness = 0.18;
+        mat.envMapIntensity = 1.15;
+    }
+    return mat;
+}
+
+function tuneGarmentMat(mat) {
+    const name = mat.name || "";
+    if (name.includes("Gold")) {
+        mat.color = new THREE.Color("#C6A972");
+        mat.metalness = 0.96;
+        mat.roughness = 0.22;
+        mat.envMapIntensity = 2.0;
+    } else if (name.includes("Button")) {
+        mat.color = new THREE.Color("#0D0D12");
+        mat.metalness = 0.16;
+        mat.roughness = 0.2;
+        mat.envMapIntensity = 1.4;
+    } else if (name.includes("Ivory")) {
+        // Warm luminous champagne-alabaster duchesse silk opera cape
+        mat.color = new THREE.Color("#FFFFFF");
+        mat.metalness = 0.0;
+        mat.roughness = 1.0; // driven directly by tex_sovereign_ivory_rough (0.33..0.49)
+        mat.envMapIntensity = 1.05;
+        mat.side = THREE.DoubleSide;
+        if (mat.normalScale) {
+            mat.normalScale.set(0.24, 0.24);
+        }
+        for (const key of ["map", "roughnessMap", "normalMap"]) {
+            if (mat[key]) {
+                mat[key].anisotropy = 4;
+            }
+        }
+    } else if (name.includes("Obsidian")) {
+        // Rich liquid-noir silk column dress contrasting dramatically inside ivory cape
+        mat.color = new THREE.Color("#0E0E14");
+        mat.metalness = 0.03;
+        mat.roughness = 0.34;
+        mat.envMapIntensity = 1.25;
+        mat.side = THREE.DoubleSide;
+    } else if (name.includes("Satin")) {
+        // Liquid gloss duchesse satin lapels, collar, cuffs, pocket welts, back tab
+        mat.color = new THREE.Color("#0B0B10");
+        mat.metalness = 0.08;
+        mat.roughness = 0.2;
+        mat.envMapIntensity = 1.9;
+        mat.side = THREE.DoubleSide;
+        if ("clearcoat" in mat) {
+            mat.clearcoat = 0.45;
+            mat.clearcoatRoughness = 0.12;
+        }
+    } else if (name.includes("Wool")) {
+        // Matte fine barathea suiting wool contrasting sharply against satin lapels
+        mat.color = new THREE.Color("#FFFFFF");
+        mat.metalness = 0.0;
+        mat.roughness = 1.0; // driven directly by tex_blazer_wool_rough (0.52..0.70)
+        mat.envMapIntensity = 0.85;
+        mat.side = THREE.DoubleSide;
+        if (mat.normalScale) {
+            mat.normalScale.set(0.28, 0.28);
+        }
+        for (const key of ["map", "roughnessMap", "normalMap"]) {
+            if (mat[key]) {
+                mat[key].anisotropy = 4;
+            }
+        }
+    } else if (name.includes("Velvet")) {
+        // Lush matte-pile midnight velvet (distinct contrast vs sleek silk trench)
+        const isDrape = name.includes("Drape");
+        mat.color = new THREE.Color(isDrape ? "#D4DCFF" : "#FFFFFF");
+        mat.metalness = 0.0;
+        mat.roughness = 1.0; // driven directly by tex_midnight_velvet_rough (0.66..0.86)
+        mat.envMapIntensity = isDrape ? 1.15 : 0.95;
+        mat.side = THREE.DoubleSide;
+        if (mat.normalScale) {
+            mat.normalScale.set(0.24, 0.24);
+        }
+        for (const key of ["map", "roughnessMap", "normalMap"]) {
+            if (mat[key]) {
+                mat[key].anisotropy = 4;
+            }
+        }
+    } else {
+        // Keep embedded 1024px silk twill albedo/roughness/normal maps; give subtle contrast to trim
+        const isTrim = name.includes("Trim");
+        mat.color = new THREE.Color(isTrim ? "#C8C8D2" : "#FFFFFF");
+        mat.metalness = 0.0;
+        mat.roughness = 1.0; // driven directly by tex_noir_silk_rough (0.34..0.52)
+        mat.envMapIntensity = isTrim ? 1.15 : 1.35;
+        mat.side = THREE.DoubleSide; // visible inside open lapels, collar, cuffs, and hem
+        if (mat.normalScale) {
+            mat.normalScale.set(0.32, 0.32);
+        }
+        for (const key of ["map", "roughnessMap", "normalMap"]) {
+            if (mat[key]) {
+                mat[key].anisotropy = 4;
+            }
+        }
+    }
+    return mat;
+}
+
+/**
+ * Renders a fitted garment GLB sharing the mannequin's exact (0,0,0) origin so it rotates seamlessly in lockstep.
+ */
+function GarmentLayer({ url }) {
+    const gltf = useGLTF(url, DRACO_PATH);
+    const prims = useMemo(
+        () => extractPrimitives(gltf.scene, tuneGarmentMat),
+        [gltf.scene]
+    );
+
+    useEffect(() => {
+        return () => {
+            for (const p of prims) p.material.dispose();
+        };
+    }, [prims]);
 
     return (
-        <group 
-            position={position} 
-            rotation={rotation}
-            ref={groupRef}
-            onPointerOver={() => setHovered(true)}
-            onPointerOut={() => setHovered(false)}
-        >
-            {/* ── Visual Backdrop: Focus Spotlight ── */}
-            <spotLight 
-                position={[0, 4, 0]} 
-                angle={0.2} 
-                penumbra={1} 
-                intensity={isNear ? 10 : 2} 
-                color={hovered ? "#FFFFFF" : "#C6A972"}
-                castShadow 
-            />
+        <group name="garment_layer">
+            {prims.map((p) => (
+                <mesh key={p.key} geometry={p.geometry} material={p.material} />
+            ))}
+        </group>
+    );
+}
 
-            <Float speed={1.5} rotationIntensity={0.1} floatIntensity={0.5}>
-                {/* ── The Mannequin Silhouette ── */}
-                <group onClick={() => setActive(!active)}>
-                    {/* Head - Simple sphere */}
-                    <mesh position={[0, 0.8, 0]} castShadow>
-                        <sphereGeometry args={[0.08, isNear ? 16 : 6, isNear ? 16 : 6]} />
-                        <meshStandardMaterial color="#050505" metalness={1} roughness={0} />
-                    </mesh>
-                    {/* Body Core */}
-                    <mesh position={[0, 0, 0]} castShadow>
-                        <boxGeometry args={[0.3, 1.4, 0.15]} />
-                        <meshStandardMaterial 
-                            color="#050505" 
-                            roughness={0.1} 
-                            metalness={0.9} 
-                            emissive="#C6A972"
-                            emissiveIntensity={(hovered || isNear) ? 0.2 : 0}
-                        />
-                    </mesh>
-                </group>
+/**
+ * Physical angled matte-black & brushed-gold museum plaque with crisp CanvasTexture lettering.
+ * Zero DOM overhead (unlike <Html>), renders cleanly in 3D space at 60 FPS.
+ */
+function MuseumPlaque({ index, name, price, category }) {
+    const tex = useMemo(() => {
+        if (typeof document === "undefined") return null;
+        const canvas = document.createElement("canvas");
+        canvas.width = 512;
+        canvas.height = 192;
+        const ctx = canvas.getContext("2d");
 
-                {/* ── Proximity UI: Holographic Metadata ── */}
-                {isNear && (
-                    <Html 
-                        position={[0.5, 0.5, 0]} 
-                        center 
-                        distanceFactor={6}
-                        occlude={[groupRef]}
-                    >
-                        <motion.div 
-                            initial={{ opacity: 0, scale: 0.9, x: 20 }}
-                            animate={{ opacity: 1, scale: 1, x: 0 }}
-                            className="w-72 bg-black/60 backdrop-blur-3xl border border-white/5 rounded-3xl p-6 text-white shadow-[0_0_50px_rgba(0,0,0,0.8)] pointer-events-auto"
-                        >
-                            <div className="space-y-4">
-                                <header className="flex justify-between items-start">
-                                    <div>
-                                        <div className="flex items-center gap-2 mb-1">
-                                            <div className="w-1 h-1 rounded-full bg-noir-gold animate-ping" />
-                                            <span className="text-noir-gold text-[8px] uppercase tracking-[0.4em] font-black italic">
-                                                {product.category}
-                                            </span>
-                                        </div>
-                                        <h3 className="font-playfair text-xl italic tracking-tight">{product.name}</h3>
-                                    </div>
-                                    <p className="font-inter text-noir-gold text-sm font-black">{product.price}</p>
-                                </header>
+        // Deep matte obsidian card background
+        ctx.fillStyle = "#0B0B0D";
+        ctx.fillRect(0, 0, 512, 192);
 
-                                <p className="text-white/30 text-[9px] uppercase tracking-widest leading-relaxed">
-                                    Digital Craftsmanship / Masterpiece No. {masterpieceNo} <br />
-                                    Archival quality finish.
-                                </p>
+        // Thin hairline gold inner border (#C6A972)
+        ctx.strokeStyle = "#C6A972";
+        ctx.lineWidth = 4;
+        ctx.strokeRect(10, 10, 492, 172);
 
-                                <div className="pt-2 flex gap-2">
-                                    <button className="flex-1 h-10 bg-white text-black text-[9px] uppercase tracking-widest font-black rounded-xl hover:bg-noir-gold transition-colors flex items-center justify-center gap-2">
-                                        <ShoppingBag size={12} />
-                                        Acquire
-                                    </button>
-                                    <button 
-                                        onClick={() => setActive(false)}
-                                        className="w-10 h-10 border border-white/5 flex items-center justify-center rounded-xl text-white/20 hover:text-white"
-                                    >
-                                        <X size={14} />
-                                    </button>
-                                </div>
-                            </div>
-                        </motion.div>
-                    </Html>
-                )}
-            </Float>
+        // Subtle archive index + category header
+        ctx.fillStyle = "#C6A972";
+        ctx.font = "bold 20px sans-serif";
+        ctx.textAlign = "center";
+        const label = `ARCHIVE ${String(index + 1).padStart(2, "0")}  ·  ${String(category || "COUTURE").toUpperCase()}`;
+        ctx.fillText(label, 256, 56);
 
-            {/* ── The Pedestal: Architectural Base ── */}
-            <group position={[0, -1, 0]}>
-                {/* Main Plinth */}
-                <mesh receiveShadow castShadow>
-                    <cylinderGeometry args={[0.5, 0.6, 0.2, 32]} />
-                    <meshStandardMaterial color="#0a0a0a" metalness={1} roughness={0.1} />
+        // Garment title
+        ctx.fillStyle = "#F5F2EB";
+        ctx.font = "italic 34px Georgia, serif";
+        const title = String(name || "Maison NOIR").slice(0, 26);
+        ctx.fillText(title, 256, 112);
+
+        // Price
+        ctx.fillStyle = "#C6A972";
+        ctx.font = "bold 24px sans-serif";
+        ctx.fillText(String(price || ""), 256, 154);
+
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        texture.anisotropy = 4;
+        texture.needsUpdate = true;
+        return texture;
+    }, [index, name, price, category]);
+
+    useEffect(() => {
+        return () => {
+            if (tex) tex.dispose();
+        };
+    }, [tex]);
+
+    if (!tex) return null;
+
+    return (
+        <group position={[0, 0.0, 0.90]}>
+            {/* Low angled black plinth stem */}
+            <mesh position={[0, 0.11, 0]}>
+                <boxGeometry args={[0.028, 0.22, 0.028]} />
+                <meshStandardMaterial color="#121215" metalness={0.5} roughness={0.35} />
+            </mesh>
+            {/* Weighted round base disc */}
+            <mesh position={[0, 0.009, 0]}>
+                <cylinderGeometry args={[0.085, 0.095, 0.018, 24]} />
+                <meshStandardMaterial color="#C6A972" metalness={0.92} roughness={0.25} />
+            </mesh>
+            {/* Angled plaque plate */}
+            <group position={[0, 0.23, 0.01]} rotation={[-0.68, 0, 0]}>
+                <mesh position={[0, 0, -0.006]}>
+                    <boxGeometry args={[0.42, 0.165, 0.01]} />
+                    <meshStandardMaterial color="#C6A972" metalness={0.92} roughness={0.24} />
                 </mesh>
-                {/* Glowing Floor Mark */}
-                <mesh position={[0, -0.09, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-                    <ringGeometry args={[0.61, 0.63, 64]} />
-                    <meshBasicMaterial color="#C6A972" transparent opacity={0.5} />
-                </mesh>
-                {/* Static Aura */}
-                <mesh position={[0, 0.1, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-                    <circleGeometry args={[0.45, 32]} />
-                    <meshBasicMaterial color="#C6A972" transparent opacity={0.05} />
+                <mesh position={[0, 0, 0]}>
+                    <planeGeometry args={[0.40, 0.15]} />
+                    <meshBasicMaterial map={tex} toneMapped={false} />
                 </mesh>
             </group>
         </group>
     );
 }
+
+/**
+ * Maison NOIR — Museum Exhibition Display Node
+ * Renders the exported Blender pedestal.glb (1.2 m × 0.2 m) flush at y = 0.0
+ * with the exported mannequin.glb (1.8 m, gloss black + gold joints) poised cleanly on top at y = 0.2.
+ */
+export default function ProductDisplay({ position, rotation = [0, 0, 0], product, index = 0, garmentUrl = null, isInspected = false, anyInspected = false, onInspect }) {
+    const mannequinGltf = useGLTF(MANNEQUIN_GLB, DRACO_PATH);
+    const pedestalGltf = useGLTF(PEDESTAL_GLB, DRACO_PATH);
+
+    const mannequinPrims = useMemo(
+        () => extractPrimitives(mannequinGltf.scene, tuneMannequinMat),
+        [mannequinGltf.scene]
+    );
+    const pedestalPrims = useMemo(
+        () => extractPrimitives(pedestalGltf.scene, tunePedestalMat),
+        [pedestalGltf.scene]
+    );
+
+    useEffect(() => {
+        return () => {
+            for (const p of mannequinPrims) p.material.dispose();
+            for (const p of pedestalPrims) p.material.dispose();
+        };
+    }, [mannequinPrims, pedestalPrims]);
+
+    const [hovered, setHovered] = useState(false);
+    const [isNear, setIsNear] = useState(false);
+    const isNearRef = useRef(false);
+    const turntableRef = useRef(null);
+    const get = useThree((s) => s.get);
+    const addItem = useCartStore((s) => s.addItem);
+
+    const showCard = isNear && !anyInspected;
+
+    // Gentle highlight rim on gold joints when hovered or active (traverses scene graph cleanly)
+    useEffect(() => {
+        const root = turntableRef.current;
+        if (!root) return;
+        const active = hovered || isInspected || showCard;
+        root.traverse((obj) => {
+            if (obj.isMesh && obj.material && (obj.material.name || "").includes("Gold")) {
+                obj.material.emissive.set("#C6A972");
+                obj.material.emissiveIntensity = active ? 0.28 : 0.0;
+            }
+        });
+    }, [hovered, isInspected, showCard]);
+
+    useFrame((_, rawDelta) => {
+        const dt = Math.min(rawDelta, 0.05);
+
+        if (turntableRef.current) {
+            turntableRef.current.rotation.y += dt * (isInspected ? 0.08 : hovered ? 0.55 : 0.16);
+        }
+
+        const cam = get().camera;
+        const dx = cam.position.x - position[0];
+        const dz = cam.position.z - position[2];
+        const nextNear = (dx * dx + dz * dz) < 28.0; // radius ~5.3m
+        if (nextNear !== isNearRef.current) {
+            isNearRef.current = nextNear;
+            setIsNear(nextNear);
+        }
+    });
+
+    const handleAcquire = (e) => {
+        e.stopPropagation();
+        addItem({
+            id: product.id,
+            name: product.name,
+            price: product.price,
+            priceAmount: Number(product.priceAmount) || 0,
+            category: product.category,
+            image: product.image || "",
+            size: "M",
+        });
+    };
+
+    const goldGlow = hovered || isInspected || showCard;
+
+    return (
+        <group
+            position={position}
+            rotation={rotation}
+            onPointerOver={(e) => { e.stopPropagation(); setHovered(true); document.body.style.cursor = "pointer"; }}
+            onPointerOut={() => { setHovered(false); document.body.style.cursor = "auto"; }}
+            onClick={(e) => {
+                e.stopPropagation();
+                onInspect?.({ id: product.id, index, position, product });
+            }}
+        >
+            {/* Stationary round black + gold-rim pedestal grounded strictly at y = 0.0 */}
+            <group name={`pedestal_${index}`}>
+                {pedestalPrims.map((p) => (
+                    <mesh key={p.key} geometry={p.geometry} material={p.material} />
+                ))}
+            </group>
+
+            {/* Slowly rotating 1.8m faceless gloss-black + gold-joint mannequin standing flush at y = 0.2 */}
+            <group ref={turntableRef} position={[0, PEDESTAL_HEIGHT, 0]} name={`mannequin_${index}`}>
+                {mannequinPrims.map((p) => (
+                    <mesh key={p.key} geometry={p.geometry} material={p.material} />
+                ))}
+                {garmentUrl && (
+                    <GarmentErrorBoundary resetKey={garmentUrl}>
+                        <Suspense fallback={null}>
+                            <GarmentLayer url={garmentUrl} />
+                        </Suspense>
+                    </GarmentErrorBoundary>
+                )}
+            </group>
+
+            {/* Soft overhead gallery spotlight cone (zero shadow cost, highlights dressed pieces) */}
+            {garmentUrl && (
+                <mesh position={[0, 3.1, 0]}>
+                    <coneGeometry args={[1.45, 6.2, 32, 1, true]} />
+                    <meshBasicMaterial
+                        color="#FFE8C2"
+                        transparent
+                        opacity={goldGlow ? 0.055 : 0.032}
+                        side={THREE.DoubleSide}
+                        depthWrite={false}
+                        blending={THREE.AdditiveBlending}
+                        toneMapped={false}
+                    />
+                </mesh>
+            )}
+
+            {/* Physical brushed-gold & obsidian museum plaque right in front of the pedestal */}
+            <MuseumPlaque
+                index={index}
+                name={product.name}
+                price={product.price}
+                category={product.category}
+            />
+
+            {/* Subtle soft gold floor ring aura around pedestal base */}
+            <mesh position={[0, 0.012, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+                <ringGeometry args={[0.62, 0.66, 48]} />
+                <meshBasicMaterial
+                    color="#C6A972"
+                    transparent
+                    opacity={goldGlow ? 0.78 : 0.25}
+                    toneMapped={false}
+                />
+            </mesh>
+
+            {/* Compact floating nameplate when walking close (hidden in Inspect Mode so the 360° view stays completely clear) */}
+            {showCard && (
+                <Html position={[1.15, 1.48, 0]} center zIndexRange={[20, 0]} wrapperClass="hidden sm:block">
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-52 bg-black/82 backdrop-blur-2xl border border-[#C6A972]/30 rounded-2xl p-3 text-white shadow-[0_12px_40px_rgba(0,0,0,0.85)] pointer-events-auto select-none"
+                    >
+                        <div className="mb-1.5 min-w-0">
+                            <span className="text-[#C6A972] text-[7px] uppercase tracking-[0.35em] font-black block">
+                                {product.category || "Archive"}
+                            </span>
+                            <h3 className="font-playfair text-sm italic tracking-tight truncate">
+                                {product.name}
+                            </h3>
+                        </div>
+
+                        <div className="flex items-center justify-between mb-2">
+                            <span className="text-[#C6A972] font-inter text-xs font-black tracking-wide">
+                                {product.price}
+                            </span>
+                            <button
+                                onClick={() => onInspect?.({ id: product.id, index, position, product })}
+                                className="text-white/45 hover:text-[#C6A972] font-mono text-[7px] uppercase tracking-widest transition-colors"
+                            >
+                                Inspect 360°
+                            </button>
+                        </div>
+
+                        <div className="flex gap-1.5">
+                            <button
+                                onClick={handleAcquire}
+                                className="flex-1 h-8 bg-white text-black text-[8px] uppercase tracking-[0.2em] font-black rounded-xl hover:bg-[#C6A972] transition-colors flex items-center justify-center gap-1.5"
+                            >
+                                <ShoppingBag size={11} />
+                                Acquire
+                            </button>
+                            <Link
+                                href={`/product/${product.id}`}
+                                className="w-8 h-8 border border-white/10 hover:border-[#C6A972]/50 flex items-center justify-center rounded-xl text-white/60 hover:text-[#C6A972] transition-colors"
+                                title="View Details"
+                            >
+                                <ArrowUpRight size={12} />
+                            </Link>
+                        </div>
+                    </div>
+                </Html>
+            )}
+        </group>
+    );
+}
+
+useGLTF.preload(MANNEQUIN_GLB, DRACO_PATH);
+useGLTF.preload(PEDESTAL_GLB, DRACO_PATH);
+useGLTF.preload(HERO_GARMENT_GLB, DRACO_PATH);
+useGLTF.preload(GOWN_GARMENT_GLB, DRACO_PATH);
+useGLTF.preload(BLAZER_GARMENT_GLB, DRACO_PATH);
+useGLTF.preload(VIP_CAPE_GLB, DRACO_PATH);

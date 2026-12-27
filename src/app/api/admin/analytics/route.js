@@ -1,26 +1,24 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth-options";
+import { requireAdminApi } from "@/lib/auth/guards";
 
 /**
  * GET /api/admin/analytics
  * Returns revenue by day (30d), order counts by status, and top products.
- * Requires ADMIN role.
+ * Requires ADMIN or SUPER_ADMIN role.
  */
 export async function GET(req) {
     try {
-        const session = await getServerSession(authOptions);
-        if (!session || session.user?.role !== "ADMIN") {
-            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-        }
+        const { errorResponse } = await requireAdminApi();
+        if (errorResponse) return errorResponse;
 
         const since = new Date();
         since.setDate(since.getDate() - 30);
 
-        /* ── Revenue by day (last 30 days) ── */
+        /* ── Paid revenue by day (last 30 days — excludes PENDING, CANCELLED, REFUNDED) ── */
+        const PAID_STATUSES = ["PROCESSING", "SHIPPED", "DELIVERED"];
         const orders = await prisma.order.findMany({
-            where: { createdAt: { gte: since }, status: { not: "CANCELLED" } },
+            where: { createdAt: { gte: since }, status: { in: PAID_STATUSES } },
             select: { totalAmount: true, createdAt: true, status: true },
         });
 

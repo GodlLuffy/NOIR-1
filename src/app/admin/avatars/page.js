@@ -1,9 +1,11 @@
 import prisma from "@/lib/prisma";
+import { requireAdminPage } from "@/lib/auth/guards";
 import { UserCircle2, AlertTriangle, ScanLine, Search, Trash2 } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminAvatars() {
+    await requireAdminPage("/admin/avatars");
     const avatars = await prisma.useravatar.findMany({
         orderBy: { createdAt: 'desc' },
         include: { user: true }

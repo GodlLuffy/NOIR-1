@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { requireAdminPage } from "@/lib/auth/guards";
 import { AlertOctagon, ArrowRight, PackageOpen, Boxes } from "lucide-react";
 import Image from "next/image";
 import { parseImages } from "@/lib/utils";
@@ -6,6 +7,7 @@ import { parseImages } from "@/lib/utils";
 export const dynamic = "force-dynamic";
 
 export default async function AdminInventory() {
+    await requireAdminPage("/admin/inventory");
     const inventory = await prisma.product.findMany({
         orderBy: { stock: 'asc' }, // Order by lowest stock first
     });

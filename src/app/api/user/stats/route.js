@@ -21,7 +21,7 @@ export async function GET() {
                 take: 2,
                 orderBy: { createdAt: "desc" },
                 include: {
-                    orderitem: {
+                    orderItems: {
                         include: {
                             product: true
                         }

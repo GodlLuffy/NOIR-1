@@ -166,8 +166,8 @@ export default function LoginPage() {
                 {/* Noise texture */}
                 <div className="absolute inset-0 opacity-20 pointer-events-none bg-[url('https://grainy-gradients.vercel.app/noise.svg')]" />
 
-                {/* Animated Testimonial Card */}
-                <motion.div 
+                {/* Brand Statement Card (replaces unverified testimonial) */}
+                <motion.div
                     initial={{ opacity: 0, y: 50 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 1, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
@@ -175,19 +175,18 @@ export default function LoginPage() {
                 >
                     <div className="glass-effect bg-white/5 border border-white/10 p-10 rounded-3xl backdrop-blur-xl relative overflow-hidden">
                         <Sparkles className="text-[#C6A972] mb-6 w-8 h-8" />
-                        
+
                         <p className="text-2xl font-playfair text-white leading-relaxed mb-8 italic">
-                            &ldquo;Maison NOIR has completely redefined my understanding of luxury fashion. The curated selections and the seamless digital experience are truly unparalleled.&rdquo;
+                            &ldquo;Restraint, proportion, and quiet craftsmanship — explore collections in the interactive 3D showroom before every order.&rdquo;
                         </p>
-                        
+
                         <div className="flex items-center gap-4">
-                            <div className="w-12 h-12 rounded-full bg-white/10 overflow-hidden">
-                                {/* Placeholder avatar */}
-                                <div className="w-full h-full bg-gradient-to-br from-[#C6A972] to-black/50" />
+                            <div className="w-12 h-12 rounded-full bg-white/10 overflow-hidden flex items-center justify-center">
+                                <span className="font-playfair text-lg text-[#C6A972] italic select-none">N</span>
                             </div>
                             <div>
-                                <h4 className="text-white font-medium">Eleanor Vance</h4>
-                                <p className="text-white/40 text-sm">Vogue Contributing Editor</p>
+                                <h4 className="text-white font-medium uppercase tracking-widest text-[10px]">Maison NOIR</h4>
+                                <p className="text-white/40 text-xs">Contemporary Digital Atelier</p>
                             </div>
                         </div>
                     </div>

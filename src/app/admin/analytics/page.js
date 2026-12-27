@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { requireAdminPage } from "@/lib/auth/guards";
 import { 
     UserPlus, 
     LogIn, 
@@ -7,8 +8,7 @@ import {
     ShoppingBag, 
     Star, 
     Clock,
-    Activity,
-    ArrowUpRight
+    Activity
 } from "lucide-react";
 import Image from "next/image";
 import RevenueChart from "@/components/admin/RevenueChart";
@@ -26,15 +26,16 @@ const ACTION_CONFIG = {
 };
 
 export default async function AdminAnalyticsPage() {
-    /* ... existing data fetching logic ... */
-    /* ── Fetch all data directly from Prisma (server-side, no auth needed) ── */
+    await requireAdminPage("/admin/analytics");
     const since = new Date();
     since.setDate(since.getDate() - 30);
+
+    const PAID_STATUSES = ["PROCESSING", "SHIPPED", "DELIVERED"];
 
     const [recentOrders, allOrderGroups, topItemGroups, totalOrders, totalUsers, totalProducts, recentActivities] =
         await Promise.all([
             prisma.order.findMany({
-                where: { createdAt: { gte: since }, status: { not: "CANCELLED" } },
+                where: { createdAt: { gte: since }, status: { in: PAID_STATUSES } },
                 select: { totalAmount: true, createdAt: true },
             }),
             prisma.order.groupBy({
@@ -101,20 +102,19 @@ export default async function AdminAnalyticsPage() {
                 <p className="text-white/30 text-sm mt-1">Real-time revenue, and operational pulse.</p>
             </header>
 
-            {/* Core Stats */}
+            {/* Core Stats (honest live database figures — no hardcoded growth percentages) */}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
                 {[
-                    { label: "Total Revenue", value: `₹${totalRevenue.toLocaleString()}`, trend: "+12%" },
-                    { label: "Total Orders", value: totalOrders, trend: "+5%" },
-                    { label: "Client Base", value: totalUsers, trend: "+18%" },
-                    { label: "Vault Items", value: totalProducts, trend: "Stable" },
+                    { label: "Paid Revenue (30d)", value: `₹${totalRevenue.toLocaleString("en-IN")}`, sub: "Processing / Shipped / Delivered" },
+                    { label: "Total Orders", value: totalOrders, sub: `${ordersByStatus.PENDING || 0} pending payment` },
+                    { label: "Client Base", value: totalUsers, sub: "Registered accounts" },
+                    { label: "Vault Items", value: totalProducts, sub: "Catalog products" },
                 ].map((stat, idx) => (
                     <div key={idx} className="glass-effect p-6 rounded-3xl border border-white/5 bg-noir-surface/20">
                         <p className="text-[9px] uppercase tracking-widest text-white/30 font-bold mb-1">{stat.label}</p>
                         <p className="text-2xl font-playfair text-white">{stat.value}</p>
-                        <div className="flex items-center gap-1 mt-2 text-[9px] text-[#C6A972]">
-                            <ArrowUpRight size={10} />
-                            <span>{stat.trend} from last month</span>
+                        <div className="flex items-center gap-1 mt-2 text-[9px] text-[#C6A972]/80">
+                            <span>{stat.sub}</span>
                         </div>
                     </div>
                 ))}

@@ -60,9 +60,9 @@ export async function POST(req) {
                 data: {
                     userId,
                     totalAmount: session.amount_total / 100,
-                    status: "PENDING",
+                    status: session.payment_status === "paid" ? "PROCESSING" : "PENDING",
                     stripeSessionId: session.id,
-                    items: {
+                    orderItems: {
                         create: cartItems.map((item) => ({
                             productId: item.id,
                             quantity: item.quantity || 1,

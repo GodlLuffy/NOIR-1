@@ -14,7 +14,7 @@ import { ArrowRight, Sparkles } from "lucide-react";
  */
 export default function HeroSection() {
     return (
-        <section className="relative h-screen w-full bg-[#0A0A0A] overflow-hidden">
+        <section className="relative min-h-[100dvh] lg:h-screen w-full bg-[#0A0A0A] overflow-hidden">
             {/* Base Background Layer (The Canvas) */}
             <div className="absolute inset-0 z-0 scale-105 animate-ken-burns">
                 <img 
@@ -26,20 +26,20 @@ export default function HeroSection() {
             </div>
 
             {/* Inverted Curve Overlays (Hero-12 Style) */}
-            <div className="relative z-10 w-full h-full flex flex-col justify-between p-6 lg:p-12">
+            <div className="relative z-10 w-full min-h-[100dvh] lg:h-full flex flex-col justify-between gap-8 p-4 pb-28 sm:p-6 sm:pb-28 lg:p-12">
                 {/* Top-Left Modular Block */}
-                <motion.div 
+                <motion.div
                     initial={{ opacity: 0, x: -50 }}
                     animate={{ opacity: 1, x: 0 }}
                     transition={{ duration: 1.2, ease: [0.16, 1, 0.3, 1] }}
-                    className="w-full lg:w-[600px] bg-[#0A0A0A] rounded-[40px] rounded-tl-[100px] rounded-br-[120px] p-12 lg:p-20 space-y-8 relative overflow-hidden group border border-white/5"
+                    className="w-full lg:w-[600px] bg-[#0A0A0A] rounded-3xl lg:rounded-[40px] lg:rounded-tl-[100px] lg:rounded-br-[120px] p-7 sm:p-10 lg:p-20 space-y-6 lg:space-y-8 relative overflow-hidden group border border-white/5"
                 >
                     <div className="absolute top-0 right-0 w-32 h-32 bg-noir-gold/5 blur-[60px] rounded-full group-hover:bg-noir-gold/10 transition-colors" />
                     
                     <div className="space-y-4">
                         <div className="flex items-center gap-3 text-noir-gold text-[10px] uppercase tracking-[0.5em] font-black italic">
                             <Sparkles size={14} className="animate-pulse" />
-                            Est. 1995 / Sovereign Archive
+                            Contemporary Digital Couture
                         </div>
                         <h1 className="text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-playfair text-white tracking-tighter leading-tight italic">
                             Maison Noir <br />
@@ -47,12 +47,12 @@ export default function HeroSection() {
                         </h1>
                     </div>
 
-                    <div className="pt-8 flex flex-col sm:flex-row gap-6">
-                        <Link href="/collections" className="group flex items-center justify-center gap-4 px-10 py-5 bg-[#C6A972] rounded-lg transition-all duration-300 hover:scale-105 hover:bg-white text-[#0A0A0A]">
-                            <span className="font-inter font-semibold tracking-[0.05em] uppercase">Explore Collection</span>
+                    <div className="pt-4 lg:pt-8 flex flex-col sm:flex-row gap-3 sm:gap-6">
+                        <Link href="/collections" className="group flex items-center justify-center gap-4 px-6 sm:px-10 py-4 sm:py-5 bg-[#C6A972] rounded-lg transition-all duration-300 hover:scale-105 hover:bg-white text-[#0A0A0A]">
+                            <span className="font-inter font-semibold tracking-[0.05em] uppercase text-sm sm:text-base">Explore Collection</span>
                         </Link>
-                        <Link href="/showroom" className="group flex items-center justify-center gap-4 px-10 py-5 bg-[#0A0A0A] rounded-lg border border-[#C6A972] transition-all duration-300 hover:scale-105 hover:bg-white text-[#C6A972] hover:text-[#0A0A0A]">
-                            <span className="font-inter font-semibold tracking-[0.05em] uppercase">Enter Showroom</span>
+                        <Link href="/showroom" className="group flex items-center justify-center gap-4 px-6 sm:px-10 py-4 sm:py-5 bg-[#0A0A0A] rounded-lg border border-[#C6A972] transition-all duration-300 hover:scale-105 hover:bg-white text-[#C6A972] hover:text-[#0A0A0A]">
+                            <span className="font-inter font-semibold tracking-[0.05em] uppercase text-sm sm:text-base">Enter Showroom</span>
                             <Sparkles size={16} className="text-[#C6A972] group-hover:text-[#0A0A0A] transition-colors" />
                         </Link>
                     </div>
@@ -65,7 +65,7 @@ export default function HeroSection() {
                         initial={{ opacity: 0, y: 50 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ duration: 1.2, delay: 0.4 }}
-                        className="bg-black/60 backdrop-blur-2xl p-6 rounded-[40px] border border-white/10 flex items-center gap-6 max-w-sm group hover:border-noir-gold/30 transition-all"
+                        className="bg-black/60 backdrop-blur-2xl p-4 sm:p-6 rounded-3xl sm:rounded-[40px] border border-white/10 flex items-center gap-4 sm:gap-6 w-full sm:max-w-sm group hover:border-noir-gold/30 transition-all"
                     >
                         <div className="w-20 h-28 bg-white/5 rounded-2xl overflow-hidden border border-white/5">
                             <img 
