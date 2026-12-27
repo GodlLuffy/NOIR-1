@@ -12,24 +12,50 @@ const hasUpstashConfig = Boolean(
 
 const isBuildPhase = process.env.NEXT_PHASE === "phase-production-build";
 
-if (!hasUpstashConfig && process.env.NODE_ENV === "production" && !isBuildPhase) {
-    throw new Error("Upstash Redis environment variables are missing");
+if (!hasUpstashConfig && !isBuildPhase && !globalThis.__noirRateLimitWarned) {
+    globalThis.__noirRateLimitWarned = true;
+    console.warn(
+        "[RATE-LIMIT] Upstash Redis not configured. Using per-instance in-memory rate limiting; set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN for distributed protection."
+    );
 }
 
-if (!hasUpstashConfig && !isBuildPhase) {
-    console.warn("[RATE-LIMIT] Upstash Redis not configured. Rate limiting disabled in development.");
-}
+const createMemoryFallbackLimiter = (maxRequests, windowMs) => {
+    const buckets = new Map();
+    const MAX_KEYS = 5_000;
 
-const createDevFallbackLimiter = (maxRequests) => ({
-    async limit() {
-        return {
-            success: true,
-            limit: maxRequests,
-            remaining: maxRequests,
-            reset: Date.now() + 60_000,
-        };
-    },
-});
+    return {
+        async limit(identifier = "anonymous") {
+            const now = Date.now();
+            const cutoff = now - windowMs;
+            const key = String(identifier);
+            const existing = (buckets.get(key) || []).filter((ts) => ts > cutoff);
+
+            if (existing.length >= maxRequests) {
+                return {
+                    success: false,
+                    limit: maxRequests,
+                    remaining: 0,
+                    reset: existing[0] + windowMs,
+                };
+            }
+
+            if (buckets.size >= MAX_KEYS && !buckets.has(key)) {
+                const firstKey = buckets.keys().next().value;
+                if (firstKey !== undefined) buckets.delete(firstKey);
+            }
+
+            existing.push(now);
+            buckets.set(key, existing);
+
+            return {
+                success: true,
+                limit: maxRequests,
+                remaining: Math.max(0, maxRequests - existing.length),
+                reset: now + windowMs,
+            };
+        },
+    };
+};
 
 const redis = hasUpstashConfig
     ? new Redis({
@@ -48,7 +74,7 @@ export const loginLimiter = redis
         analytics: true,
         prefix: "noir:ratelimit:login",
     })
-    : createDevFallbackLimiter(5);
+    : createMemoryFallbackLimiter(5, 15 * 60 * 1000);
 
 // 2. Signup Limiter: 3 attempts per 1 hour per IP
 export const signupLimiter = redis
@@ -58,7 +84,7 @@ export const signupLimiter = redis
         analytics: true,
         prefix: "noir:ratelimit:signup",
     })
-    : createDevFallbackLimiter(3);
+    : createMemoryFallbackLimiter(3, 60 * 60 * 1000);
 
 // 3. Checkout Limiter: 10 attempts per 1 minute per UserID
 export const checkoutLimiter = redis
@@ -68,7 +94,7 @@ export const checkoutLimiter = redis
         analytics: true,
         prefix: "noir:ratelimit:checkout",
     })
-    : createDevFallbackLimiter(10);
+    : createMemoryFallbackLimiter(10, 60 * 1000);
 
 // 4. API Limiter: 100 attempts per 1 minute per IP (General purpose)
 export const apiLimiter = redis
@@ -78,7 +104,7 @@ export const apiLimiter = redis
         analytics: true,
         prefix: "noir:ratelimit:api",
     })
-    : createDevFallbackLimiter(100);
+    : createMemoryFallbackLimiter(100, 60 * 1000);
 
 /**
  * Helper to extract IP for rate limiting from request headers.
