@@ -25,41 +25,12 @@ export async function GET() {
         }, { status: 200 });
 
     } catch (error) {
-        const raw = process.env.DATABASE_URL || "";
-        const afterAt = raw.includes("@") ? raw.slice(raw.lastIndexOf("@") + 1) : "";
-        let parsed = null;
-        try {
-            parsed = new URL(raw);
-        } catch {
-            parsed = null;
-        }
-        const diag = {
-            hasValue: raw.length > 0,
-            totalLength: raw.length,
-            validUrl: Boolean(parsed),
-            protocol: parsed?.protocol || null,
-            parsedHostnameLength: parsed?.hostname?.length ?? 0,
-            parsedPort: parsed?.port || null,
-            parsedPath: parsed?.pathname || null,
-            afterLastAtLength: afterAt.length,
-            afterLastAtHasPooler: afterAt.includes("pooler.supabase.com"),
-            afterLastAtHas5432: afterAt.includes(":5432"),
-            atCount: (raw.match(/@/g) || []).length,
-            hasWhitespace: /\s/.test(raw),
-            hasBrackets: /[\[\]]/.test(raw),
-            hasQuotes: /["']/.test(raw),
-            hasHash: raw.includes("#"),
-            hasEnvPrefix: raw.startsWith("DATABASE_URL="),
-            endsWithPostgres: raw.trim().endsWith("/postgres"),
-            errorCode: error?.code || null,
-            errorCauseCode: error?.cause?.code || null,
-        };
+        console.error("Health Check Failure:", error);
         return NextResponse.json({
             status: "unhealthy",
             timestamp: new Date().toISOString(),
             error: "DATABASE_CONNECTION_FAILURE",
-            details: error.message,
-            diag,
+            details: error.message
         }, { status: 503 });
     }
 }
